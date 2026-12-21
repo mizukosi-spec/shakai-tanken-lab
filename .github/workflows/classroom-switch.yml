@@ -30,6 +30,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
   group: shakai-classroom-switch-main
@@ -95,4 +96,15 @@ jobs:
                   out.write('自動終了時刻：' + fmt(state['expiresAt']) + '\n\n')
               out.write('児童端末に反映されるまで少しお待ちください。\n')
           print('classroom.json updated: ' + result['commit']['sha'])
+          # GITHUB_TOKEN commits do not trigger Pages builds automatically.
+          # Explicitly request a build so the same-origin status is refreshed too.
+          try:
+              build = request('https://api.github.com/repos/' + os.environ['REPO'] + '/pages/builds', 'POST')
+              print('Pages build requested: ' + build.get('status', 'queued'))
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+                  out.write('GitHub Pagesにも反映するビルドを開始しました。Pages公開が完了するまでお待ちください。\n')
+          except urllib.error.HTTPError as e:
+              print('::warning::Pages build request failed: HTTP ' + str(e.code) + '. Raw status was updated.')
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+                  out.write('⚠️ Pagesの追加ビルドを要求できませんでした。状態ファイルは更新済みですが、キャッシュ反映を待ってください。\n')
           PY
