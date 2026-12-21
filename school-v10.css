@@ -1,0 +1,31 @@
+/* Existing v9 styles and all learning content are retained. */
+[hidden]{display:none!important}
+body.school-blocked{overflow:hidden}
+body.school-blocked #app{visibility:hidden;pointer-events:none}
+#school-gate{position:fixed;inset:0;z-index:10000;overflow:auto;overscroll-behavior:contain;background:radial-gradient(circle at 15% 15%,#d6eee7,transparent 45%),linear-gradient(145deg,#f5f7ed,#dbece9);padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));display:grid;align-items:center;justify-items:center;color:#173e43}
+.school-panel{width:min(100%,560px);margin:auto;background:#fff;border:1px solid #c8dcd7;border-radius:24px;padding:clamp(20px,5vw,36px);box-shadow:0 16px 64px #173e4320;line-height:1.5}
+.school-logo{display:flex;gap:12px;align-items:center;font-weight:850;margin-bottom:22px}
+.school-logo>span{font-size:30px;background:#ffe49c;border-radius:14px;padding:7px}
+.school-logo small{display:block;font-size:.75rem;color:#5c7774}
+.school-panel h1{font-size:clamp(1.5rem,5vw,2rem);margin:0 0 12px;line-height:1.3}
+.school-panel h2{font-size:1.12rem;margin:20px 0 10px}
+.school-copy{margin:0 0 20px;color:#456462}
+.school-primary,.school-secondary,.school-player,.school-toolbar button{min-height:48px;border-radius:12px;font-weight:750;touch-action:manipulation;padding:11px 16px}
+.school-primary{width:100%;background:#176c64;color:white;box-shadow:0 3px 0 #104e49}
+.school-secondary,.school-toolbar button{background:#edf5f2;border:1px solid #c0d7d1;color:#174c47}
+.school-players{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));max-height:250px;overflow:auto}
+.school-player{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f2f8f4;border:1px solid #c5ddd3;text-align:left;overflow-wrap:anywhere}
+.school-player strong{min-width:0;flex:1}
+#school-name-form{display:grid;gap:10px}
+#school-name{border:1.5px solid #99bdb2;border-radius:12px;min-height:54px;font-size:1.1rem;padding:12px;min-width:0;width:100%;background:#fcfefd;color:#183e42}
+.school-import{display:flex;align-items:center;gap:10px;background:#fff7db;border-radius:9px;padding:10px;cursor:pointer;min-height:48px;font-size:.9rem}
+.school-import input{width:23px;height:23px;flex-shrink:0;accent-color:#176c64}
+.school-hint{font-size:.82rem;color:#58706e;margin:4px 0 8px;overflow-wrap:anywhere}
+#school-form-error{color:#a53e22;font-weight:700;font-size:.85rem;margin:0}
+.school-footer{border-top:1px solid #e0eae5;margin-top:24px;padding-top:15px;display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:.85rem}
+.school-toolbar{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;border:1px solid #d4e4dc;background:#fff;padding:8px 12px;border-radius:13px;gap:8px;margin:0 0 16px;overflow-wrap:anywhere}
+.school-toolbar>span{min-width:0;flex:1;font-weight:650;color:#235a51}
+.school-toolbar>div{display:flex;gap:6px;flex-wrap:wrap}
+.school-toolbar button{font-size:.8rem;min-height:44px;padding:8px 12px}
+.school-toolbar small:empty{display:none}
+@media(max-width:420px){.school-toolbar>div{width:100%}.school-toolbar button{flex:1}.school-panel{border-radius:18px}.school-players{grid-template-columns:1fr}}
