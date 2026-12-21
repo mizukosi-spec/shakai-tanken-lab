@@ -1,0 +1,98 @@
+name: "社会科たんけんラボ｜授業開始・終了"
+run-name: "授業管理（${{ inputs.mode }} / ${{ inputs.minutes }}分）"
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "授業の開始／終了"
+        required: true
+        type: choice
+        default: "STOP"
+        options:
+          - "START"
+          - "STOP"
+      minutes:
+        description: "START のときの利用可能時間（分）"
+        required: true
+        type: choice
+        default: "45"
+        options:
+          - "5"
+          - "10"
+          - "15"
+          - "20"
+          - "30"
+          - "45"
+          - "60"
+          - "90"
+          - "120"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shakai-classroom-switch-main
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: "授業許可状態を保存"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MODE: ${{ inputs.mode }}
+          MINUTES: ${{ inputs.minutes }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, datetime, urllib.request, urllib.error, time
+          mode = os.environ['MODE']
+          minutes = int(os.environ['MINUTES'])
+          if mode not in ('START', 'STOP') or minutes not in (5, 10, 15, 20, 30, 45, 60, 90, 120):
+              raise SystemExit('Unsupported input')
+          url = 'https://api.github.com/repos/' + os.environ['REPO'] + '/contents/classroom.json'
+          headers = {
+              'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+              'Accept': 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              'User-Agent': 'shakai-classroom-switch'
+          }
+          def request(target, method='GET', payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(target, headers=headers, method=method, data=data)
+              with urllib.request.urlopen(req, timeout=25) as result:
+                  return json.load(result)
+          # Do not upload game files or student records. Only update the public switch file.
+          for attempt in range(3):
+              current = request(url + '?ref=main')
+              old = json.loads(base64.b64decode(current['content']))
+              now = max(time.time_ns() // 1_000_000, int(old.get('updatedAt', 0)) + 1)
+              enabled = mode == 'START'
+              state = {'schema': 1, 'enabled': enabled, 'updatedAt': now,
+                       'expiresAt': now + minutes * 60_000 if enabled else 0}
+              payload = {'branch': 'main', 'sha': current['sha'],
+                         'message': '授業開始（' + str(minutes) + '分）' if enabled else '授業終了',
+                         'content': base64.b64encode((json.dumps(state, indent=2) + '\n').encode()).decode()}
+              try:
+                  result = request(url, 'PUT', payload)
+                  break
+              except urllib.error.HTTPError as e:
+                  if e.code != 409 or attempt == 2:
+                      raise
+                  time.sleep(2)
+          jst = datetime.timezone(datetime.timedelta(hours=9))
+          fmt = lambda t: datetime.datetime.fromtimestamp(t / 1000, jst).strftime('%Y-%m-%d %H:%M:%S JST')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write('# ' + ('🟢 授業開始' if enabled else '🔴 授業終了') + '\n\n')
+              out.write('更新時刻：' + fmt(now) + '\n\n')
+              if enabled:
+                  out.write('自動終了時刻：' + fmt(state['expiresAt']) + '\n\n')
+              out.write('児童端末に反映されるまで少しお待ちください。\n')
+          print('classroom.json updated: ' + result['commit']['sha'])
+          PY
