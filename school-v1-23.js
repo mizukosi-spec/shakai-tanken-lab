@@ -61,8 +61,8 @@ function init(){
    if(player){const raw=localStorage.getItem(key(player.id));if(raw!==null){const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('invalid record')}}
  }catch(e){storageError='記録を読み込めません。先生に相談してください。記録は消していません。'}
 }
-function canPlay(){return !storageError&&!foreignWrite&&!!player&&phase==='open'&&!!lesson&&Date.now()<lesson.expiresAt&&performance.now()-checkedAt<LEASE_MS&&!document.hidden}
-function isOpen(){return !storageError&&!foreignWrite&&phase==='open'&&!!lesson&&Date.now()<lesson.expiresAt&&performance.now()-checkedAt<LEASE_MS&&!document.hidden}
+function canPlay(){return window.SchoolUpdateAllowed?.()!==false&&!storageError&&!foreignWrite&&!!player&&phase==='open'&&!!lesson&&Date.now()<lesson.expiresAt&&performance.now()-checkedAt<LEASE_MS&&!document.hidden}
+function isOpen(){return window.SchoolUpdateAllowed?.()!==false&&!storageError&&!foreignWrite&&phase==='open'&&!!lesson&&Date.now()<lesson.expiresAt&&performance.now()-checkedAt<LEASE_MS&&!document.hidden}
 function shell(title,copy,body){
  return '<section class="school-panel" aria-labelledby="school-title"><div class="school-logo"><span>🧭</span><div>社会科たんけんラボ<small>Ver.1.23</small></div></div><h1 id="school-title">'+title+'</h1><p class="school-copy">'+copy+'</p>'+body+'<div class="school-footer"><button type="button" class="school-secondary" data-school="update">↻ アップデート</button><span id="school-update-note" role="status"></span></div></section>';
 }
@@ -169,4 +169,85 @@ window.ShakaiSchool=Object.freeze({
 refreshUI();check();
 window.FirebaseClassroom?.watch('shakai-tanken-lab',x=>{if(!x.enabled){lesson=x;checkedAt=performance.now();phase='closed';refreshUI()}else check()},()=>{phase='error';checkedAt=0;refreshUI()});
 setInterval(check,REFRESH_MS);setInterval(()=>{if(phase==='open'&&!isOpen()){phase='closed';refreshUI()}},1000);
+
+/* 学校版共通・強制自動更新 v1（家庭版URLでは実行しない） */
+function installSchoolAutoUpdate({id,entry,revision,save,canReload=()=>true}){
+ const base='https://mizukosi-spec.github.io/'+id+'/';
+ const route=new URL(base), current=new URL(location.href);
+ if(current.origin!==route.origin||!(current.pathname===route.pathname+(entry==='index.html'?'':entry)||current.pathname===route.pathname+entry))return;
+ const manifest=new URL('school-update.json',base), key='nanzan.school.update.attempt.'+id+'.'+entry;
+ const POLL=5000,LEASE=15000;
+ let ready=false,lastGood=0,request=null,serial=0,required=revision,reloading=false,reason='checking',attempted=0;
+ const panel=document.createElement('dialog');panel.id='school-auto-update-dialog';panel.setAttribute('aria-labelledby','school-auto-update-title');
+ panel.style.cssText='position:fixed;inset:0;margin:auto;width:min(92vw,480px);max-height:90vh;box-sizing:border-box;padding:28px;border:1px solid #b9cddf;border-radius:20px;background:#fff;color:#23405a;text-align:center;font:16px/1.65 system-ui,sans-serif;z-index:2147483647;box-shadow:0 15px 70px #1238';
+ const title=document.createElement('h2');title.id='school-auto-update-title';title.style.cssText='font-size:clamp(22px,5vw,30px);margin:0 0 10px';
+ const desc=document.createElement('p');desc.setAttribute('role','status');
+ const retry=document.createElement('button');retry.type='button';retry.textContent='もう一度確認';retry.style.cssText='margin-top:12px;min-height:48px;width:100%;border:0;border-radius:10px;background:#23598c;color:white;font:inherit;font-weight:bold;padding:10px;cursor:pointer';
+ panel.append(title,desc,retry);document.body.append(panel);
+ const backdrop=document.createElement('style');backdrop.textContent='#school-auto-update-dialog::backdrop{background:#142e46e6}#school-auto-update-dialog:not([open]){display:none!important}';document.head.append(backdrop);
+ function active(){return ready&&!reloading&&required<=revision&&!document.hidden&&navigator.onLine!==false&&performance.now()-lastGood<LEASE}
+ function show(why){
+  ready=false;reason=why;
+  const content={checking:['最新版を確認中','少し待ってね。学習記録はこの端末に残ります。'],network:['最新版を確認できません','インターネット接続を確認してね。確認できるまで学習はお休みです。'],update:['新しいバージョンに更新中','学習記録を保存して、最新の画面を開きます。'],waiting:['最新版の配信を待っています','少し時間がかかっています。自動で確認を続けます。'],save:['学習記録を守るため停止しました','記録を保存できませんでした。記録を消さず、先生に相談してください。'],busy:['最新版への切り替えを待っています','処理が完了してから自動で確認します。']}[why];
+  title.textContent=content[0];desc.textContent=content[1];retry.hidden=why==='update'||why==='checking';
+  if(!panel.open){try{panel.showModal()}catch{panel.setAttribute('open','');panel.style.boxShadow='0 0 0 100vmax #142e46e6'}}
+ }
+ function hide(){if(panel.open){try{panel.close()}catch{panel.removeAttribute('open')}}}
+ function cancel(e){e.preventDefault()};panel.addEventListener('cancel',cancel);
+ // Capture before document-level game handlers, including keyboard and touch shortcuts.
+ for(const name of ['click','pointerdown','pointerup','touchstart','touchend','keydown','keyup','submit','input','change','wheel']){
+  window.addEventListener(name,e=>{if(active())return;if(e.target===retry&&name==='click'){e.preventDefault();e.stopImmediatePropagation();check(true);return}
+   if(e.target===retry&&['pointerdown','pointerup','touchstart','touchend','keydown','keyup'].includes(name)){e.stopImmediatePropagation();return}
+   if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
+   if(!document.hidden&&reason==='checking'&&!request)show('checking');
+  },{capture:true,passive:false});
+ }
+ function getAttempt(){try{const x=JSON.parse(sessionStorage.getItem(key)||'null');return x&&Number.isSafeInteger(x.revision)&&Number.isFinite(x.at)?x:null}catch{return null}}
+ function rememberAttempt(){try{sessionStorage.setItem(key,JSON.stringify({revision:required,at:Date.now()}));return true}catch{return false}}
+ function forgetAttempt(){try{sessionStorage.removeItem(key)}catch{}}
+ function reload(){
+  if(reloading||document.hidden)return;
+  if(document.documentElement?.dataset.schoolHolidayGate){show('waiting');return}
+  if(!canReload()){show('busy');return}
+  const previous=getAttempt();if((previous&&previous.revision>=required&&Date.now()-previous.at<30000)||performance.now()-attempted<1000&&attempted>0){show('waiting');return}
+  show('update');
+  try{if(save()!==true){show('save');return}}catch{show('save');return}
+  if(!rememberAttempt()){show('save');return} // Never enter an unbounded reload loop without session storage.
+  reloading=true;attempted=performance.now();
+  const next=new URL(location.href);next.searchParams.set('schoolRevision',String(required));next.searchParams.set('schoolReload',String(Date.now()));
+  setTimeout(()=>{if(document.documentElement?.dataset.schoolHolidayGate){reloading=false;show('waiting');return}try{location.replace(next.href)}catch{reloading=false;show('waiting')}},350);
+  setTimeout(()=>{if(reloading){reloading=false;show('waiting')}},10000);
+ }
+ async function check(block=false){
+  if(document.hidden||reloading)return;
+  if(block){ready=false;show('checking');if(request){serial++;request.abort();request=null}}
+  if(request)return;
+  if(navigator.onLine===false){show('network');return}
+  const ctrl=new AbortController(),token=++serial;request=ctrl;const timeout=setTimeout(()=>ctrl.abort(),6500);
+  try{
+   const url=new URL(manifest);url.searchParams.set('t',String(Date.now()));
+   const r=await fetch(url.href,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
+   if(!r.ok)throw Error('release HTTP '+r.status);
+   const info=await r.json(),v=info?.entries?.[entry];
+   if(info?.schema!==1||info.school!==id||!Number.isSafeInteger(v)||v<1||v<revision)throw Error('invalid release');
+   if(token!==serial||document.hidden)return;
+   required=Math.max(required,v);
+   if(required>revision){ready=false;reload();return}
+   lastGood=performance.now();ready=true;reason='ready';forgetAttempt();hide();
+  }catch{if(token===serial&&!document.hidden&&(required>revision||!active()))show(required>revision?'waiting':'network')}
+  finally{clearTimeout(timeout);if(token===serial)request=null}
+ }
+ required=Math.max(required,getAttempt()?.revision||revision);
+ window.SchoolUpdateAllowed=active;
+ window.SchoolUpdateCheck=()=>check(true);
+ window.addEventListener('offline',()=>{serial++;request?.abort();request=null;show('network')});
+ window.addEventListener('online',()=>check(true));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){ready=false;serial++;request?.abort();request=null}else check(true)});
+ window.addEventListener('pageshow',e=>{if(e.persisted)check(true)});
+ window.addEventListener('focus',()=>{if(!document.hidden&&!active())check(true)});
+ setInterval(()=>{if(!document.hidden){if(!active()&&required<=revision&&reason==='ready')show('network');check()}},POLL);
+ show('checking');check();
+}
+
+installSchoolAutoUpdate({id:"shakai-tanken-lab",entry:"index.html",revision:1,save:()=>!storageError&&!foreignWrite&&(!saveHook||saveHook()!==false),canReload:()=>true});
 })();
